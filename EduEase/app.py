@@ -9,6 +9,8 @@ from faster_whisper import WhisperModel
 from gtts import gTTS
 import yt_dlp
 from io import BytesIO
+from dotenv import load_dotenv
+from streamlit.errors import StreamlitSecretNotFoundError
 
 # --- Page Configuration ---
 st.set_page_config(page_title="EduEase", page_icon="🧠", layout="wide")
@@ -228,11 +230,29 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # --- API Key Configuration ---
-try:
-    genai.configure(api_key=st.secrets["GOOGLE_API_KEY"])
-except KeyError:
-    st.error("Google AI API key not found. Please add it to your Streamlit secrets.", icon="🚨")
+# --- API Key Configuration ---
+# Load .env (workspace-local) so GOOGLE_API_KEY from .env is available via os.getenv
+load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+
+def _load_google_api_key():
+    """Try secrets (root, then [general]), then environment (incl. .env)."""
+    try:
+        secrets_obj = st.secrets
+        if "GOOGLE_API_KEY" in secrets_obj:
+            return secrets_obj["GOOGLE_API_KEY"]
+        if "general" in secrets_obj and "GOOGLE_API_KEY" in secrets_obj["general"]:
+            return secrets_obj["general"]["GOOGLE_API_KEY"]
+    except StreamlitSecretNotFoundError:
+        pass
+    return os.getenv("GOOGLE_API_KEY")
+
+google_api_key = _load_google_api_key()
+
+if not google_api_key:
+    st.error("Google AI API key not found. Set GOOGLE_API_KEY in Streamlit secrets or .env/env.", icon="🚨")
     st.stop()
+
+genai.configure(api_key=google_api_key)
 
 # --- Helper Functions (No changes here) ---
 def parse_graphviz(notes_text: str) -> str:
@@ -633,10 +653,15 @@ def app():
                         st.markdown('</div>', unsafe_allow_html=True)
                 if "📚 Flashcards" in tabs_to_show:
                     with tabs[tabs_to_show.index("📚 Flashcards")]:
-                        flashcard_index = st.session_state.flashcard_current_index; question_data = flashcard_questions[flashcard_index]
+                        flashcard_index = st.session_state.flashcard_current_index
+                        question_data = flashcard_questions[flashcard_index]
                         st.markdown(f'<div style="font-size: 1rem; color: #AAAAAA; margin-bottom: 1rem;">Flashcard {flashcard_index + 1} of {len(flashcard_questions)}</div>', unsafe_allow_html=True)
-                        st.markdown(f'<div class="flashcard"><div style="font-size: 1.2rem; font-weight: 600;">{question_data["question"].replace(r"\\n", "<br>")}</div></div>', unsafe_allow_html=True)
-                        with st.expander("🤔 Reveal Answer"): st.success(f"**Answer:** {question_data['answer']}")
+
+                        question_html = question_data["question"].replace("\\n", "<br>")
+                        st.markdown(f'<div class="flashcard"><div style="font-size: 1.2rem; font-weight: 600;">{question_html}</div></div>', unsafe_allow_html=True)
+
+                        with st.expander("🤔 Reveal Answer"):
+                            st.success(f"**Answer:** {question_data['answer']}")
                         st.write(""); col1, col2, _ = st.columns([1, 1, 4])
                         if col1.button("⬅️ Previous", use_container_width=True, disabled=(flashcard_index <= 0), key="prev_flash"): st.session_state.flashcard_current_index -= 1; st.rerun()
                         if col2.button("Next ➡️", use_container_width=True, disabled=(flashcard_index >= len(flashcard_questions) - 1), key="next_flash"): st.session_state.flashcard_current_index += 1; st.rerun()

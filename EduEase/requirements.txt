@@ -9,3 +9,4 @@ Pillow
 graphviz
 yt-dlp
 ffmpeg-python
+python-dotenv
